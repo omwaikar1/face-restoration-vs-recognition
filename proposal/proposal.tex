@@ -1,0 +1,84 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.6in,top=0.45in,bottom=0.45in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{times} % Times: narrower than Computer Modern, keeps it to one page
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+% tight layout so the proposal fits the one-page limit
+\setlist{nosep,leftmargin=*}
+\titlespacing*{\section}{0pt}{5pt}{2pt}
+\titleformat*{\section}{\normalsize\bfseries}
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+
+\begin{document}
+
+\begin{center}
+  {\large\bfseries Does Face Restoration Help Recognition? A Study of False Matches on Low-Quality Faces}\\[2pt]
+  CS555 Visual Information, Term Project Proposal \quad Om Waikar \quad October 2026
+\end{center}
+
+\section{Problem and hypothesis}
+Doorbell and CCTV faces are often tiny, blurred and compressed, and face recognizers lose accuracy on them.
+AI face restorers make them look sharp, but can invent detail that does not belong to the person.
+This project asks: \textbf{does restoring a low-quality face before recognition help or hurt identification, especially false matches at strict security thresholds?}
+I find it interesting because a restored face that looks more convincing could make a wrong match feel more trustworthy, which is the opposite of what a security system needs.
+
+\textbf{Hypothesis:} restoration makes faces look better but causes more false matches when the system is strict about accepting strangers. A recognizer trained to read degraded faces directly will accept more of the right people at the same strictness. This applies existing techniques to a real problem (project type 1).
+
+\section{Survey}
+\begin{itemize}
+  \item \textbf{Restoration.} CodeFormer~[1] rebuilds a degraded face from a learned dictionary of high-quality face parts; a weight $w$ trades realism ($w{=}0$) for faithfulness to the input ($w{=}1$).
+        GFPGAN~[2] borrows detail from a pretrained face generator. Both add detail that comes from what faces usually look like, not from the person.
+  \item \textbf{Recognition.} ArcFace~[3] turns each face into a vector; two faces match when their vectors point in similar directions.
+        AdaFace~[4] adjusts training to image quality, so it handles low-quality faces better.
+  \item \textbf{Recognizing degraded faces directly.} Shin et al.~[5] train a low-resolution model to copy where a high-resolution model looks on the face.
+  \item \textbf{Closest prior result.} Norman and Farid~[6] find that correcting or enhancing every image lowers recognition accuracy, while enhancing selectively helps.
+        We have not found work that compares restoration with a directly trained recognizer on false matches at strict thresholds.
+\end{itemize}
+
+\section{Method}
+\begin{itemize}
+  \item \textbf{Data.} Face pairs from LFW~[7], shrunk, blurred, noised and JPEG-compressed at several strengths, plus extra different-person pairs so very strict thresholds can be measured. TinyFace~[8] adds real low-resolution faces.
+  \item \textbf{Approach A, restore then recognize.} CodeFormer at several values of $w$, and GFPGAN, restore each face; ArcFace then compares it with a clean photo.
+  \item \textbf{Approach B, recognize directly.} A small model learns to give a degraded face the same vector ArcFace gives the clean face. It is the only model I train.
+  \item \textbf{Baseline.} Classical upscaling, smoothing and sharpening filters.
+  \item \textbf{Metrics.} How many right people are accepted when only 1 in 1,000 or 1 in 10,000 strangers gets through, the false-match rate, and image quality (PSNR, SSIM, LPIPS).
+\end{itemize}
+
+\section{Pilot result}
+\begin{minipage}[c]{0.43\textwidth}
+  \IfFileExists{../results/pilot/pilot_figure.png}{%
+    \includegraphics[width=\linewidth]{../results/pilot/pilot_figure.png}}{%
+    \fbox{\parbox[c][2.0in][c]{0.95\linewidth}{\centering [pilot figure: faces grid + similarity table]}}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.54\textwidth}
+  Faces of 20 people were shrunk to one-eighth size and restored with CodeFormer at $w=0$, 0.5 and 1.
+  ArcFace then measured how similar each version is to the original photo (\emph{drift}), to another photo of the same person (\emph{genuine}) and to the closest other person (\emph{top impostor}).
+
+  The restored faces look much sharper, yet they move away from the person's own identity: similarity to the original falls from 0.97 for the blurry version to 0.54 at $w=0$, and only recovers to 0.88 at $w=1$.
+  Scores against other people stayed flat at this small scale, so whether this drift turns into false matches is what the full experiment will test.
+\end{minipage}
+
+\section{Expected outcomes}
+\begin{itemize}
+  \item A table comparing the baseline and both approaches on the same face pairs, at every degradation level and on real faces.
+  \item An answer to the hypothesis either way: where restoration starts creating false matches, whether the directly trained model avoids them, and why they happen.
+\end{itemize}
+
+{\footnotesize\textbf{References.}
+[1]~S.~Zhou, K.~C.~K.~Chan, C.~Li, C.~C.~Loy. Towards robust blind face restoration with codebook lookup transformer. NeurIPS 2022.
+[2]~X.~Wang, Y.~Li, H.~Zhang, Y.~Shan. Towards real-world blind face restoration with generative facial prior. CVPR 2021.
+[3]~J.~Deng, J.~Guo, N.~Xue, S.~Zafeiriou. ArcFace: Additive angular margin loss for deep face recognition. CVPR 2019.
+[4]~M.~Kim, A.~K.~Jain, X.~Liu. AdaFace: Quality adaptive margin for face recognition. CVPR 2022.
+[5]~S.~Shin, J.~Lee, J.~Lee, Y.~Yu, K.~Lee. Teaching where to look: Attention similarity knowledge distillation for low resolution face recognition. ECCV 2022.
+[6]~J.~Norman, H.~Farid. Does head pose correction improve biometric facial recognition? arXiv:2512.03199, 2025.
+[7]~G.~B.~Huang, M.~Ramesh, T.~Berg, E.~Learned-Miller. Labeled Faces in the Wild. UMass Amherst Tech.\ Report 07-49, 2007.
+[8]~Z.~Cheng, X.~Zhu, S.~Gong. Low-resolution face recognition. ACCV 2018.
+\par}
+
+\end{document}

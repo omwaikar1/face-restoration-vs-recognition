@@ -1,0 +1,5 @@
+# Extras to install on top of Colab's pre-installed PyTorch, numpy, opencv,
+# scikit-image, scikit-learn and matplotlib. Used by notebooks/colab_launcher.ipynb.
+onnxruntime-gpu   # ArcFace (w600k_r50.onnx) on the GPU; plain onnxruntime would silently use the CPU
+lpips             # image-quality metric (Phase 2)
+# Added in later steps when needed: facexlib, gfpgan (Phase 2), gradio (Phase 6)

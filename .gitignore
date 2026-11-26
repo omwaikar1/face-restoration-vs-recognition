@@ -1,0 +1,17 @@
+notes/
+CLAUDE.md
+.claude/settings.local.json
+data/
+weights/
+.venv/
+__pycache__/
+.DS_Store
+third_party/
+.archify/
+*.doc
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+.ipynb_checkpoints/
