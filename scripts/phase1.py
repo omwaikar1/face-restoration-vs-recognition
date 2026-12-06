@@ -28,7 +28,9 @@ CHUNK = 250  # pairs processed at a time, keeps memory small
 
 def device():
     import torch
-    return "cuda" if torch.cuda.is_available() else "cpu"
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
 # ---------------------------------------------------------------- Step 2
@@ -52,8 +54,8 @@ def stage_grid():
     lm = C.detect_landmarks([rel], lfw, device())[rel]
     face = C.align_512(cv2.imread(str(lfw / rel)), lm)
     OUT.mkdir(parents=True, exist_ok=True)
-    fig, axes = plt.subplots(2, 4, figsize=(12, 6.6))
-    for ax, lv in zip(axes.ravel(), C.LEVELS):
+    fig, axes = plt.subplots(3, 4, figsize=(12, 10.2))
+    for ax, lv in zip(axes.ravel(), C.DISPLAY):
         ax.imshow(C.degrade(face, lv, np.random.default_rng(0))[:, :, ::-1])
         ax.set_title(lv, fontsize=12)
         ax.set_xlabel(C.LEVEL_DESC[lv], fontsize=7.5)
@@ -61,6 +63,7 @@ def stage_grid():
         ax.set_yticks([])
     fig.suptitle(f"Degradation levels on one aligned face ({rel})", fontsize=12)
     fig.tight_layout()
+    fig.subplots_adjust(hspace=0.3)
     fig.savefig(OUT / "degradation_grid.png", dpi=170)
     print("Step 3 check: saved", OUT / "degradation_grid.png")
 
@@ -72,25 +75,31 @@ def compute_scores():
     cache_file = C.CACHE / "phase1_scores.npz"
     lfw, pairs = C.ensure_lfw()
     img1, img2, same, fold = C.read_pairs(pairs, lfw)
+    sims = {}
     if cache_file.exists():
         z = np.load(cache_file)
-        if all(lv in z for lv in C.LEVELS):
-            print("loaded cached scores", cache_file)
-            return {lv: z[lv] for lv in C.LEVELS}, same, fold
+        sims = {lv: z[lv] for lv in C.LEVELS if lv in z}
+    todo = [lv for lv in C.LEVELS if lv not in sims]
+    if not todo:
+        print("loaded cached scores", cache_file)
+        return sims, same, fold
+    print("computing levels:", todo, "| cached:", list(sims))
 
     lms = C.detect_landmarks(img1 + img2, lfw, device())
     arc = C.ArcFace(C.ensure_arcface())
     n = len(img1)
-    sims = {lv: np.zeros(n, dtype=np.float32) for lv in C.LEVELS}
+    for lv in todo:
+        sims[lv] = np.zeros(n, dtype=np.float32)
     for s in range(0, n, CHUNK):
         idx = range(s, min(n, s + CHUNK))
         f1 = [C.align_512(cv2.imread(str(lfw / img1[i])), lms[img1[i]]) for i in idx]
         f2 = [C.align_512(cv2.imread(str(lfw / img2[i])), lms[img2[i]]) for i in idx]
         e1 = arc.embed(f1)
-        for k, lv in enumerate(C.LEVELS):
+        for lv in todo:
+            k = C.LEVELS.index(lv)
             probes = [C.degrade(f, lv, np.random.default_rng([i, k])) for i, f in zip(idx, f2)]
             sims[lv][s:s + len(f1)] = (e1 * arc.embed(probes)).sum(1)
-        print(f"  embedded pairs {idx[-1] + 1}/{n}")
+        print(f"  embedded pairs {idx[-1] + 1}/{n}", flush=True)
     C.CACHE.mkdir(parents=True, exist_ok=True)
     np.savez(cache_file, **sims)
     return sims, same, fold
@@ -119,25 +128,38 @@ def tar_at_far(sim, same, far):
     return float((sim[same] > thr).mean())
 
 
+def clean_threshold(clean_sim, same, far):
+    """Similarity threshold that accepts `far` of the different-person pairs on CLEAN images."""
+    imp = np.sort(clean_sim[~same])[::-1]
+    return float(imp[int(np.floor(far * len(imp)))])
+
+
 def stage_eval():
     sims, same, fold = compute_scores()
     OUT.mkdir(parents=True, exist_ok=True)
+    thr = {far: clean_threshold(sims["clean"], same, far) for far in (1e-2, 1e-3)}
     rows = []
-    for lv in C.LEVELS:
+    for lv in C.DISPLAY:
         s = sims[lv]
         acc, sd = fold_accuracy(s, same, fold)
         rows.append({"level": lv, "accuracy": acc, "acc_std": sd, "auc": roc_auc_score(same, s),
-                     "tar@far1e-2": tar_at_far(s, same, 1e-2), "tar@far1e-3": tar_at_far(s, same, 1e-3),
+                     "tar@far1e-3_own_thr": tar_at_far(s, same, 1e-3),
+                     "tar_clean_thr_far1e-2": float((s[same] > thr[1e-2]).mean()),
+                     "tar_clean_thr_far1e-3": float((s[same] > thr[1e-3]).mean()),
+                     "far_clean_thr_far1e-3": float((s[~same] > thr[1e-3]).mean()),
                      "genuine_mean": float(s[same].mean()), "impostor_mean": float(s[~same].mean())})
 
-    head = "| Level | Accuracy (10-fold) | AUC | TAR@FAR 1e-2 | TAR@FAR 1e-3 | Mean genuine | Mean impostor |"
-    lines = [head, "|" + "---|" * 7]
+    head = ("| Level | Accuracy (10-fold) | AUC | TAR@FAR 1e-3 (own threshold) | TAR, clean threshold FAR 1e-2 | "
+            "TAR, clean threshold FAR 1e-3 | Mean genuine | Mean impostor |")
+    lines = [head, "|" + "---|" * 8]
     for r in rows:
         lines.append(f"| {r['level']} | {100 * r['accuracy']:.2f} ± {100 * r['acc_std']:.2f}% | {r['auc']:.4f} | "
-                     f"{100 * r['tar@far1e-2']:.1f}% | {100 * r['tar@far1e-3']:.1f}% | "
-                     f"{r['genuine_mean']:.3f} | {r['impostor_mean']:.3f} |")
+                     f"{100 * r['tar@far1e-3_own_thr']:.1f}% | {100 * r['tar_clean_thr_far1e-2']:.1f}% | "
+                     f"{100 * r['tar_clean_thr_far1e-3']:.1f}% | {r['genuine_mean']:.3f} | {r['impostor_mean']:.3f} |")
     table = "\n".join(lines)
-    note = ("\nFAR 1e-3 uses 3 of the 3000 different-person pairs, so it is noisy; "
+    note = (f"\n'Clean threshold' = the similarity cut-off that gives FAR 1e-3 (= {thr[1e-3]:.3f}) / 1e-2 "
+            f"(= {thr[1e-2]:.3f}) on clean photos, then kept fixed for degraded probes (how a deployed system behaves).\n"
+            "FAR 1e-3 uses 3 of the 3000 different-person pairs, so it is noisy; "
             "FAR 1e-4 needs extra impostor pairs (later phase).")
     (OUT / "results_table.md").write_text(table + note + "\n")
     import csv
@@ -147,32 +169,52 @@ def stage_eval():
         w.writerows(rows)
     print("\n" + table + note)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.8))
-    for lv in C.LEVELS:
-        fpr, tpr, _ = roc_curve(same, sims[lv])
-        ax1.plot(np.maximum(fpr, 1e-4), tpr, label=lv)
-    ax1.set_xscale("log")
-    ax1.set_xlim(3e-4, 1)
-    ax1.set_xlabel("False-accept rate (log scale)")
-    ax1.set_ylabel("True-accept rate")
-    ax1.set_title("ArcFace on LFW: clean gallery vs degraded probe")
-    ax1.grid(alpha=0.3)
-    ax1.legend(fontsize=8)
-    acc = [100 * r["accuracy"] for r in rows]
-    ax2.bar(C.LEVELS, acc, color=["tab:green"] + ["tab:red"] * (len(acc) - 1))
-    ax2.set_ylim(min(acc) - 5, 100)
-    ax2.set_ylabel("Verification accuracy (%)")
-    ax2.set_title("Accuracy by degradation level")
-    for x, a in enumerate(acc):
-        ax2.text(x, a + 0.3, f"{a:.1f}", ha="center", fontsize=8)
+    # figure 1: how far genuine scores fall, against the fixed clean threshold
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5), gridspec_kw={"width_ratios": [1.3, 1]})
+    data = [sims[lv][same] for lv in C.DISPLAY] + [sims["clean"][~same]]
+    ax1.boxplot(data, showfliers=False, patch_artist=True,
+                boxprops={"facecolor": "#cfe3f5"}, medianprops={"color": "k"})
+    ax1.axhline(thr[1e-3], color="tab:red", ls="--", label=f"clean threshold at FAR 1e-3 ({thr[1e-3]:.2f})")
+    ax1.set_xticks(range(1, len(C.DISPLAY) + 2))
+    ax1.set_xticklabels(C.DISPLAY + ["impostors"], rotation=40, ha="right", fontsize=9)
+    ax1.set_ylabel("ArcFace cosine similarity")
+    ax1.set_title("Same-person scores fall as the probe degrades")
+    ax1.legend(fontsize=8, loc="upper right")
+    ax1.grid(alpha=0.3, axis="y")
+    tar = [100 * r["tar_clean_thr_far1e-3"] for r in rows]
+    ax2.bar(C.DISPLAY, tar, color=["tab:green"] + ["tab:blue"] * (len(tar) - 1))
+    ax2.set_ylim(0, 105)
+    ax2.set_ylabel("True-accept rate (%)")
+    ax2.set_title("TAR with a fixed threshold (FAR 1e-3 on clean)")
+    ax2.set_xticks(range(len(C.DISPLAY)))
+    ax2.set_xticklabels(C.DISPLAY, rotation=40, ha="right", fontsize=9)
+    for x, a in enumerate(tar):
+        ax2.text(x, a + 1.5, f"{a:.0f}", ha="center", fontsize=8)
     fig.tight_layout()
     fig.savefig(OUT / "roc_and_accuracy.png", dpi=170)
-    print("saved", OUT / "roc_and_accuracy.png")
+
+    # figure 2: zoomed ROC (curves overlap, so zoom to the top)
+    fig, ax = plt.subplots(figsize=(7, 5))
+    for lv in C.DISPLAY:
+        fpr, tpr, _ = roc_curve(same, sims[lv])
+        ax.plot(np.maximum(fpr, 1e-4), tpr, label=lv)
+    ax.set_xscale("log")
+    ax.set_xlim(3e-4, 1)
+    ax.set_ylim(0.6, 1.005)
+    ax.set_xlabel("False-accept rate (log scale)")
+    ax.set_ylabel("True-accept rate")
+    ax.set_title("ROC, each level with its own best threshold (zoomed)")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=7, ncol=2)
+    fig.tight_layout()
+    fig.savefig(OUT / "roc_zoomed.png", dpi=170)
+    print("saved figures in", OUT)
 
     clean = rows[0]["accuracy"]
     print(f"\nStep 4 check (clean accuracy ~99%): {100 * clean:.2f}% -> {'PASS' if clean >= 0.985 else 'CHECK ALIGNMENT'}")
-    worst = min(rows, key=lambda r: r["accuracy"])
-    print(f"Step 5 check (accuracy falls with degradation): worst level {worst['level']} at {100 * worst['accuracy']:.2f}%")
+    worst = min(rows, key=lambda r: r["tar_clean_thr_far1e-3"])
+    print(f"Step 5 check (performance falls with degradation): lowest TAR at the clean threshold is "
+          f"{worst['level']} at {100 * worst['tar_clean_thr_far1e-3']:.1f}% (clean: {100 * rows[0]['tar_clean_thr_far1e-3']:.1f}%)")
 
 
 if __name__ == "__main__":

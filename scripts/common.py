@@ -34,7 +34,10 @@ ARCFACE_112 = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.736
                         [41.5493, 92.3655], [70.7299, 92.2041]], dtype=np.float32)
 
 # degradation levels, in the order they appear in tables and figures
-LEVELS = ["clean", "x4", "x8", "x16", "blur", "noise", "jpeg", "combo"]
+# LEVELS is the compute order (new levels are appended so cached scores and noise seeds stay valid);
+# DISPLAY is the order used in tables and figures, mild to harsh.
+LEVELS = ["clean", "x4", "x8", "x16", "blur", "noise", "jpeg", "combo", "x24", "x32", "blur8", "hard"]
+DISPLAY = ["clean", "x4", "x8", "x16", "x24", "x32", "blur", "blur8", "noise", "jpeg", "combo", "hard"]
 LEVEL_DESC = {
     "clean": "original photo",
     "x4": "downscale x4 (512->128), bicubic back up",
@@ -43,7 +46,11 @@ LEVEL_DESC = {
     "blur": "Gaussian blur, sigma 4",
     "noise": "Gaussian noise, sigma 25 (of 255)",
     "jpeg": "JPEG quality 10",
-    "combo": "blur 2 -> down x4 -> noise 6 -> JPEG 30 (camera-like mix)",
+    "combo": "blur, down x4, noise, JPEG 30 (mix)",
+    "x24": "downscale x24 (512->21), bicubic back up",
+    "x32": "downscale x32 (512->16), bicubic back up",
+    "blur8": "Gaussian blur, sigma 8",
+    "hard": "blur, down x8, noise, JPEG 20 (harsh mix)",
 }
 
 
@@ -123,7 +130,12 @@ def detect_landmarks(rel_paths, lfw_dir, device="cuda"):
     cache = json.loads(cache_file.read_text()) if cache_file.exists() else {}
     todo = [p for p in dict.fromkeys(rel_paths) if p not in cache]
     if todo:
-        from facexlib.utils.face_restoration_helper import FaceRestoreHelper
+        try:
+            from facexlib.utils.face_restoration_helper import FaceRestoreHelper
+        except ImportError:  # no facexlib: use CodeFormer's bundled copy (same code), as the pilot did
+            import sys
+            sys.path.insert(0, str(ROOT / "third_party" / "CodeFormer"))
+            from facelib.utils.face_restoration_helper import FaceRestoreHelper
         helper = FaceRestoreHelper(1, face_size=512, det_model="retinaface_resnet50", device=device)
         for i, rel in enumerate(todo):
             img = cv2.imread(str(Path(lfw_dir) / rel))
@@ -174,7 +186,7 @@ def degrade(face_512, level, rng):
     """Degrade an aligned 512x512 BGR face. Output is always 512x512 so every later stage sees the same size."""
     if level == "clean":
         return face_512
-    if level in ("x4", "x8", "x16"):
+    if level in ("x4", "x8", "x16", "x24", "x32"):
         return _down_up(face_512, int(level[1:]))
     if level == "blur":
         return cv2.GaussianBlur(face_512, (0, 0), 4)
@@ -186,6 +198,13 @@ def degrade(face_512, level, rng):
         f = cv2.GaussianBlur(face_512, (0, 0), 2)
         f = cv2.resize(f, (128, 128), interpolation=cv2.INTER_AREA)
         f = _jpeg(_noise(f, 6, rng), 30)
+        return cv2.resize(f, (512, 512), interpolation=cv2.INTER_CUBIC)
+    if level == "blur8":
+        return cv2.GaussianBlur(face_512, (0, 0), 8)
+    if level == "hard":
+        f = cv2.GaussianBlur(face_512, (0, 0), 3)
+        f = cv2.resize(f, (64, 64), interpolation=cv2.INTER_AREA)
+        f = _jpeg(_noise(f, 10, rng), 20)
         return cv2.resize(f, (512, 512), interpolation=cv2.INTER_CUBIC)
     raise ValueError(level)
 
