@@ -51,6 +51,11 @@ def ensure_gfpgan():
     for name in ("gfpganv1_clean_arch.py", "stylegan2_clean_arch.py"):
         if not (GF_DIR / name).exists():
             urllib.request.urlretrieve(GF_RAW + name, GF_DIR / name)
+        # current PyTorch hands these layers non-contiguous tensors, and .view() then crashes
+        # ("view size is not compatible with input tensor's size and stride"); .reshape() is the safe equivalent
+        src = (GF_DIR / name).read_text()
+        if ".view(" in src:
+            (GF_DIR / name).write_text(src.replace(".view(", ".reshape("))
     if str(THIRD_PARTY) not in sys.path:
         sys.path.insert(0, str(THIRD_PARTY))
     return C._download(GF_URL, C.WEIGHTS / "GFPGANv1.4.pth")
