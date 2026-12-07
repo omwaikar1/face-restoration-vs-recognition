@@ -3,4 +3,7 @@
 onnxruntime-gpu   # ArcFace (w600k_r50.onnx) on the GPU; plain onnxruntime would silently use the CPU
 lpips             # image-quality metric (Phase 2)
 facexlib          # RetinaFace face detector + 5-point landmarks for alignment (Phase 1)
-# Added in later steps when needed: gfpgan (Phase 2), gradio (Phase 6)
+lmdb              # imported by CodeFormer's bundled basicsr (Phase 2); GFPGAN needs no pip package, see scripts/restorers.py
+addict
+yapf
+# Added in later steps when needed: gradio (Phase 6)
