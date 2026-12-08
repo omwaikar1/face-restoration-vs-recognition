@@ -1,4 +1,4 @@
-"""Phase 2: Approach A, restore the degraded face, then recognise it with ArcFace (run in Colab).
+"""Phase 2: Approach A, restore the degraded face, then recognise it with ArcFace (run on the AWS GPU instance).
 
 Stages (python scripts/phase2.py <stage>):
   restore  for every (level, method): restore the probe faces, embed them with ArcFace, measure

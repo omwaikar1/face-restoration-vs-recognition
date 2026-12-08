@@ -1,6 +1,6 @@
-# Extras to install on top of Colab's pre-installed PyTorch, numpy, opencv,
-# scikit-image, scikit-learn and matplotlib. Used by notebooks/colab_launcher.ipynb.
-onnxruntime-gpu   # ArcFace (w600k_r50.onnx) on the GPU; plain onnxruntime would silently use the CPU
+# Extras to install on top of PyTorch, numpy, opencv, scikit-image, scikit-learn and matplotlib
+# (all pre-installed on the AWS Deep Learning AMI except opencv: pip install opencv-python-headless).
+onnxruntime-gpu<1.27   # ArcFace (w600k_r50.onnx) on the GPU. 1.27+ on PyPI is built for CUDA 13; PyTorch 2.7 here uses CUDA 12.8
 lpips             # image-quality metric (Phase 2)
 facexlib          # RetinaFace face detector + 5-point landmarks for alignment (Phase 1)
 lmdb              # imported by CodeFormer's bundled basicsr (Phase 2); GFPGAN needs no pip package, see scripts/restorers.py

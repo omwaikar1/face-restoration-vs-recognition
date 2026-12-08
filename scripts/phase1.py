@@ -1,4 +1,4 @@
-"""Phase 1: does degradation break ArcFace? (run in Colab)
+"""Phase 1: does degradation break ArcFace? (run on the AWS GPU instance)
 
 Stages (python scripts/phase1.py <stage>):
   data   Step 2  download LFW + official pairs, print the number of pairs (check: 6000)

@@ -1,7 +1,7 @@
 """Shared code for Phase 1+: paths, LFW pairs, face alignment, degradation, ArcFace.
 
-Paths come from environment variables so the same code runs on Colab (outputs on Drive):
-  FR_DATA     where LFW is stored          (default: <repo>/data, Colab's local disk is fine)
+Paths come from environment variables so the same code runs on any GPU machine:
+  FR_DATA     where LFW is stored          (default: <repo>/data, the instance's local disk is fine)
   FR_WEIGHTS  where model weights are      (default: <repo>/weights, point it at Drive to cache)
   FR_OUT      where figures/tables go      (default: <repo>/results, point it at Drive)
   FR_CACHE    where the landmark cache goes (default: <repo>/results/cache, point it at Drive)
@@ -216,9 +216,15 @@ class ArcFace:
 
     def __init__(self, onnx_path):
         import onnxruntime as ort
+        if hasattr(ort, "preload_dlls"):
+            ort.preload_dlls()  # reuse the CUDA/cuDNN libraries that PyTorch already ships
         self.sess = ort.InferenceSession(str(onnx_path),
                                          providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
         print("ArcFace providers in use:", self.sess.get_providers())
+        # onnxruntime falls back to the CPU silently when the CUDA libraries do not load, so fail loudly instead
+        if "CUDAExecutionProvider" not in self.sess.get_providers() and not os.environ.get("FR_ALLOW_CPU"):
+            raise RuntimeError("ArcFace is running on the CPU: install an onnxruntime-gpu build that matches "
+                               "the CUDA version of PyTorch (set FR_ALLOW_CPU=1 to allow the CPU)")
         self.input_name = self.sess.get_inputs()[0].name
         self.M = cv2.estimateAffinePartial2D(FFHQ_512, ARCFACE_112, method=cv2.LMEDS)[0]
 
