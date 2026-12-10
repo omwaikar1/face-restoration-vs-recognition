@@ -1,0 +1,33 @@
+\documentclass{article}
+\usepackage[paperwidth=12.8in,paperheight=6.4in,margin=0pt]{geometry}
+\usepackage{tikz,graphicx,xcolor}
+\usepackage[T1]{fontenc}
+\renewcommand{\familydefault}{\sfdefault}
+\pagestyle{empty}
+\definecolor{bg}{HTML}{0F172A}
+\definecolor{ink}{HTML}{F8FAFC}
+\definecolor{muted}{HTML}{94A3B8}
+\definecolor{acc}{HTML}{38BDF8}
+\definecolor{warn}{HTML}{FB7185}
+\definecolor{good}{HTML}{4ADE80}
+\newcommand{\cropimg}[3]{\sbox0{\includegraphics{#1}}\includegraphics[trim=0 0 0 {#2\ht0},clip,width=#3]{#1}}
+\begin{document}
+\noindent\begin{tikzpicture}[x=1in,y=1in,remember picture,overlay,shift={(current page.south west)}]
+  \fill[bg] (0,0) rectangle (12.8,6.4);
+  \fill[acc] (0.45,4.95) rectangle (0.52,5.65);
+  \node[anchor=north west,text=ink,align=left,text width=6.1in,font=\fontsize{30}{33}\selectfont\bfseries] at (0.6,5.65)
+    {Does Face Restoration\\Help Face Recognition?};
+  \node[anchor=north west,text=muted,align=left,text width=5.9in,font=\fontsize{13}{16}\selectfont] at (0.6,4.2)
+    {Restore-then-recognize vs.\ a distilled student, tested at strict false-match thresholds on LFW and real tiny faces.};
+  \node[anchor=north west,text=ink,align=left,text width=5.7in,font=\fontsize{14}{18}\selectfont] at (0.6,3.2)
+    {{\color{warn}\textbf{$-51$ points}} true-accept rate: restoring first never beat plain ArcFace\par\vspace{7pt}
+     {\color{warn}\textbf{16\% $\to$ 26\%}} false matches on real faces after CodeFormer\par\vspace{7pt}
+     {\color{good}\textbf{54.5\% vs 35.9\%}} the distilled student wins only at $\times 32$};
+  \node[anchor=south west,text=muted,font=\fontsize{11}{13}\selectfont] at (0.6,0.4)
+    {PyTorch \,$\cdot$\, ArcFace \,$\cdot$\, CodeFormer \,$\cdot$\, GFPGAN \,$\cdot$\, LFW \,$\cdot$\, TinyFace};
+  \node[anchor=north west,text=muted,font=\fontsize{9.5}{11}\selectfont] at (6.9,5.45) {Same face: clean, $\times 16$, $\times 32$, harsh mix};
+  \node[anchor=north west,inner sep=0] at (6.9,5.2) {\cropimg{../results/phase1/degradation_strip.png}{0.08}{5.4in}};
+  \node[anchor=north west,text=muted,font=\fontsize{9.5}{11}\selectfont] at (6.9,3.2) {Different people: before (top) and after CodeFormer (bottom)};
+  \node[anchor=north west,inner sep=0] at (6.9,2.95) {\cropimg{../results/phase4/restoration_created_matches_cf_w1.png}{0.15}{5.4in}};
+\end{tikzpicture}
+\end{document}
