@@ -1,0 +1,238 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[letterpaper,margin=0.75in,columnsep=0.25in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage[hidelinks]{hyperref}
+
+% red marker for everything that still has to be written or filled in from results
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+% figure that falls back to a placeholder box until the file exists (paths are relative to report/)
+\newcommand{\fig}[3][1.6in]{\IfFileExists{#2}{\includegraphics[width=#3]{#2}}{%
+  \fbox{\parbox[c][#1][c]{0.92\linewidth}{\centering\todo{figure: \detokenize{#2}}}}}}
+
+\title{Does Face Restoration Help Recognition?\\
+       \large False Matches on Low-Quality Faces: Restore-then-Recognize vs.\ a Distilled Student}
+\author{Om Waikar\\CS555 Visual Information, Fall 2026}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\todo{5--6 sentences, written last: the problem (low-quality camera faces), the two approaches compared
+(restore with CodeFormer/GFPGAN then ArcFace; a student distilled from ArcFace that reads degraded faces directly),
+the protocol (LFW with controlled degradation, TinyFace as real data, TAR at fixed FAR and false-match rate),
+and the headline finding, whether the hypothesis held or not.}
+\end{abstract}
+
+\section{Introduction}
+Doorbell and CCTV faces are often tiny, blurred and compressed, and face recognizers lose accuracy on them.
+AI face restorers make such faces look sharp, but they can invent detail that does not belong to the person.
+This report asks: \textbf{does restoring a low-quality face before recognition help or hurt identification,
+especially false matches at strict security thresholds?}
+A restored face that looks more convincing could make a wrong match feel more trustworthy, which is the opposite
+of what a security system needs.
+
+\textbf{Hypothesis.} Restoration raises image-quality scores but increases false matches at strict thresholds
+(false-accept rate $\le 10^{-3}$), and a recognizer trained to read degraded faces directly accepts more of the right
+people at the same strictness. The experiments can prove this wrong, and the results are reported either way.
+
+\textbf{Contributions.}
+\begin{itemize}
+  \item A like-for-like comparison of restore-then-recognize (classical filters, GFPGAN, CodeFormer with a sweep of
+        its fidelity weight) and a distilled student, on the same face pairs and metrics.
+  \item A strict-threshold protocol: thresholds fixed on clean data, and extra different-person pairs so that a
+        false-accept rate of $10^{-4}$ can be measured.
+  \item A test on real low-quality faces (TinyFace) and an analysis of the false matches and false rejects.
+\end{itemize}
+
+\section{Related Work}
+\paragraph{Face restoration.} CodeFormer~\cite{codeformer} rebuilds a degraded face from a learned dictionary of
+high-quality face parts; a weight $w$ trades realism ($w{=}0$) for faithfulness to the input ($w{=}1$).
+GFPGAN~\cite{gfpgan} borrows detail from a pretrained face generator. Both add detail that comes from what faces
+usually look like, not from the person in the photo.
+
+\paragraph{Face recognition.} ArcFace~\cite{arcface} turns each face into a vector, and two faces match when their
+vectors point in similar directions. AdaFace~\cite{adaface} adjusts training to image quality, so it handles
+low-quality faces better.
+
+\paragraph{Recognizing degraded faces directly.} Shin et al.~\cite{shin2022} train a low-resolution model to copy where
+a high-resolution model looks on the face. Training a small student to copy a larger teacher is knowledge
+distillation~\cite{hinton2015}; here the student copies the teacher's embedding of the clean face.
+
+\paragraph{Closest prior result.} Norman and Farid~\cite{norman2025} find that correcting or enhancing every image
+lowers recognition accuracy, while enhancing selectively helps. We have not found work that compares restoration with
+a directly trained recognizer on false matches at strict thresholds.
+
+\section{Method}
+Figure~\ref{fig:pipe} shows the two approaches. Both turn a degraded probe face into an embedding that is compared
+with the embedding of a clean gallery face.
+
+\begin{figure}[t]
+  \centering
+  \resizebox{\columnwidth}{!}{%
+  \begin{tikzpicture}[box/.style={draw,rounded corners=2pt,minimum height=8mm,align=center,font=\small,inner sep=3pt},>=stealth]
+    \node[box] (deg) at (0,0) {degraded\\probe};
+    \node[box] (res) at (3.0,0.9) {restorer};
+    \node[box] (arc) at (5.4,0.9) {ArcFace};
+    \node[box] (stu) at (4.2,-0.9) {student};
+    \node[box] (sim) at (8.4,0) {cosine similarity\\to clean gallery face};
+    \draw[->] (deg.east) |- (res.west);
+    \draw[->] (deg.east) |- (stu.west);
+    \draw[->] (res) -- (arc);
+    \draw[->] (arc.east) -| ([xshift=-8mm]sim.north);
+    \draw[->] (stu.east) -| ([xshift=-8mm]sim.south);
+    \node[font=\scriptsize] at (4.2,1.6) {A: restore, then recognize};
+    \node[font=\scriptsize] at (4.2,-1.6) {B: recognize directly};
+  \end{tikzpicture}}
+  \caption{The two approaches. The student is trained to output ArcFace's embedding of the \emph{clean} face.}
+  \label{fig:pipe}
+\end{figure}
+
+\subsection{Recognition and metrics}
+Faces are aligned with five landmarks to a $512{\times}512$ layout. ArcFace (ResNet-50, WebFace600K weights) crops
+the central region to $112{\times}112$ and returns a 512-dimensional embedding. Two faces are compared by the cosine
+similarity of their embeddings. We report the true-accept rate (TAR), the false-match rate (FMR) and AUC.
+The operating point is chosen on \emph{clean} LFW probes: the threshold giving a false-accept rate (FAR) of
+$10^{-3}$ or $10^{-4}$ on clean faces is then kept fixed for degraded and restored faces.
+The 6000 official LFW pairs~\cite{lfw} contain only 3000 different-person pairs, so every gallery face is also compared with the
+probes of all other people (about $9{\times}10^{4}$ impostor pairs at stride~4), which makes FAR $10^{-4}$ measurable.
+
+\subsection{Degradation}
+The camera photo of each pair is degraded; the gallery photo stays clean. Levels: downscale $\times 16$ and $\times 32$,
+and a harsh mix (blur, $\times 8$ downscale, Gaussian noise, JPEG quality 20) (Fig.~\ref{fig:deg}).
+\todo{Confirm the level list used in the final tables; add one sentence on why these levels.}
+
+\begin{figure*}[t]
+  \centering
+  \fig{../results/phase1/degradation_grid.png}{0.85\textwidth}
+  \caption{One face at every degradation level (clean photo and degraded probes).}
+  \label{fig:deg}
+\end{figure*}
+
+\subsection{Approach A: restore, then recognize}
+A restorer maps the degraded face to a restored face, which ArcFace then embeds. Restorers: CodeFormer with
+$w \in \{0, 0.25, 0.5, 0.75, 1\}$, GFPGAN v1.4, and a classical baseline (bicubic upscaling, bilateral/median
+filtering, unsharp mask). Image quality is measured with PSNR, SSIM and LPIPS~\cite{lpips}.
+
+\subsection{Approach B: distilled student}
+The teacher is the frozen ArcFace model. The student is a MobileFaceNet-style network~\cite{mobilefacenet}
+(1.2M parameters) trained with the loss $1-\cos\big(s(\tilde{x}),\,t(x)\big)$, where $x$ is the clean face,
+$\tilde{x}$ a randomly degraded copy, $s$ the student and $t$ the teacher. Training data is a CASIA-WebFace~\cite{casia}
+subset (225{,}783 faces, 10{,}572 identities, 24 per identity), degraded on the fly (blur, downscale, noise, JPEG
+with random strengths); LFW is never used for training. Training: 40 epochs, batch 256, AdamW, cosine schedule, fp16.
+\todo{Add the final validation cosine to the teacher and the training time.}
+
+\subsection{Real data}
+TinyFace~\cite{tinyface} faces are at most $32{\times}32$ pixels. \todo{1--2 sentences: 1000 identities, one probe and
+one gallery photo each, every method applied to both sides, crop placed in the central $400{\times}400$ region.}
+
+\section{Experiments and Results}
+\subsection{Baseline: how much does degradation alone hurt ArcFace?}
+Table~\ref{tab:base} shows ArcFace on degraded LFW probes without any restoration. Clean accuracy is 99.82\%, which
+matches the published ArcFace result, so alignment, pairs and model are set up correctly. Mild degradation barely
+matters, because ArcFace shrinks every face to $112$ px anyway; only heavy degradation hurts, down to a
+true-accept rate of 69.0\% at $\times 32$. The mean different-person similarity stays at about 0.004 at every level,
+so degradation causes false \emph{rejects}, not false accepts: any rise in false matches has to come from restoration.
+At a false-accept rate of $10^{-3}$ the 3000 official impostor pairs correspond to only 3 pairs, which is why the later
+experiments add extra impostor pairs.
+
+\begin{table}[t]
+  \centering
+  \caption{ArcFace on degraded LFW probes, 6000 pairs. Acc.: 10-fold accuracy. TAR: true-accept rate at the threshold (0.214)
+           that gives a false-accept rate of $10^{-3}$ on clean photos, kept fixed. Mean sim.: mean same-person similarity.}
+  \label{tab:base}
+  \begin{tabular}{lccc}
+    \toprule
+    Level & Acc. & TAR & Mean sim. \\
+    \midrule
+    clean & 99.82\% & 99.7\% & 0.672 \\
+    $\times 16$ & 99.53\% & 99.2\% & 0.519 \\
+    $\times 24$ & 98.52\% & 93.4\% & 0.377 \\
+    $\times 32$ & 96.02\% & 69.0\% & 0.263 \\
+    harsh mix & 99.17\% & 96.6\% & 0.416 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Pilot: restoration moves faces away from their identity}
+Faces of 20 people were shrunk $\times 8$ and restored with CodeFormer at $w=0$, 0.5 and 1. The similarity to the
+original photo (\emph{drift}) is 0.97 for plain bicubic upscaling and 0.54, 0.77 and 0.88 for the three restorations;
+the similarity to another photo of the same person falls from 0.62 to 0.36 at $w=0$. Similarity to the closest other
+person stays flat (0.11--0.14) and rank-1 identification is 19 of 20 for every variant, so at this size restoration
+pulls faces away from their own identity but creates no false match. Whether drift turns into false matches at
+strict thresholds is what the full experiment tests.
+
+\begin{figure}[t]
+  \centering
+  \fig{../results/pilot/pilot_figure.png}{\linewidth}
+  \caption{Pilot: faces restored with CodeFormer at three values of $w$, and their similarity to the clean original.}
+  \label{fig:pilot}
+\end{figure}
+
+\subsection{Restoration on LFW}
+\todo{Table~\ref{tab:main} filled from results/phase2 and results/phase3 (approach\_A\_vs\_B.md). Describe the trend of $w$
+(Fig.~\ref{fig:w}); say whether false matches rose or not.}
+
+\begin{table}[t]
+  \centering
+  \caption{TAR and FMR at the clean-FAR-$10^{-3}$ threshold (LFW, stride 4). \todo{fill from results}}
+  \label{tab:main}
+  \begin{tabular}{llccc}
+    \toprule
+    Level & Method & TAR (\%) & FMR & AUC \\
+    \midrule
+    x32 & no restoration & -- & -- & -- \\
+    x32 & classical & -- & -- & -- \\
+    x32 & GFPGAN & -- & -- & -- \\
+    x32 & CodeFormer ($w{=}1$) & -- & -- & -- \\
+    x32 & student (B) & -- & -- & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \fig{../results/phase2/w_vs_fmr.png}{0.85\textwidth}
+  \caption{CodeFormer fidelity weight $w$ against false-match rate at the clean threshold.}
+  \label{fig:w}
+\end{figure*}
+
+\subsection{Approach A vs.\ Approach B}
+\todo{Compare the student with the best restorer at each level; does it win on TAR at FAR $10^{-3}$ and $10^{-4}$?}
+
+\subsection{Real low-quality faces (TinyFace)}
+\todo{Table from results/phase4/phase4\_results.md. Report rank-1, TAR and FMR. State the gap between synthetic (LFW)
+and real data. Note that the clean-LFW threshold may not transfer to tiny faces.}
+
+\subsection{Failure analysis}
+\todo{Pick 3--4 pairs from results/phase4 (false\_matches.png, false\_rejects.png and
+the restoration-created-matches figures). For each: what happened and why (identity drift, invented detail, pose, tiny size).}
+
+\begin{figure*}[t]
+  \centering
+  \fig[2.2in]{../results/phase4/false_matches.png}{0.85\textwidth}
+  \caption{Highest-scoring different-person pairs on TinyFace for each method.}
+  \label{fig:fail}
+\end{figure*}
+
+\section{Conclusion}
+\todo{3--4 sentences: the answer to the research question, with the numbers from Tables~\ref{tab:main} and the TinyFace table.}
+
+\textbf{Limitations.} LFW is easy and nearly saturated for ArcFace on clean photos. Results use every fourth pair
+(stride~4), the degradation is synthetic, and TinyFace is small, with crops that are not aligned. One student
+architecture was trained once, with no repeated seeds, so differences of a few points are not established.
+
+\textbf{Future work.} An identity-trust score that decides when restoration is safe to apply, and a check of
+fairness across demographic groups.
+
+\bibliographystyle{ieeetr}
+\bibliography{refs}
+
+\end{document}
