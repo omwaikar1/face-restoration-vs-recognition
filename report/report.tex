@@ -29,7 +29,7 @@
 \title{Does Face Restoration Help Recognition?\\
        \large False Matches on Low-Quality Faces: Restore-then-Recognize vs.\ a Distilled Student}
 \author{Om Waikar\\CS555 Visual Information, Fall 2026}
-\date{December 2026}
+\date{}
 
 \begin{document}
 \maketitle
@@ -187,7 +187,7 @@ strict thresholds is what the full experiment tests.
 
 \begin{figure}[t]
   \centering
-  \fig{../results/pilot/pilot_figure.png}{0.82\linewidth}
+  \fig{../results/pilot/pilot_figure.png}{0.7\linewidth}
   \caption{Pilot: faces restored with CodeFormer at three values of $w$, and their similarity to the clean original.}
   \label{fig:pilot}
 \end{figure}
@@ -206,36 +206,38 @@ similarities, so the failure on LFW is false rejects, not false accepts.
   \centering
   \footnotesize
   \caption{LFW, stride 4. TAR (\%) at false-accept rate $10^{-3}$ and $10^{-4}$ and false-match rate (FMR, in units of
-           $10^{-4}$) at thresholds fixed on clean photos (the student uses its own clean threshold).}
+           $10^{-4}$) at thresholds fixed on clean photos (the student uses its own clean threshold). CF: CodeFormer.}
   \label{tab:main}
+  \setlength{\tabcolsep}{3.5pt}
+  \resizebox{\columnwidth}{!}{%
   \begin{tabular}{@{}llcccc@{}}
     \toprule
     Level & Method & TAR@$10^{-3}$ & TAR@$10^{-4}$ & FMR & AUC \\
     \midrule
-    $\times 16$ & no restoration & 99.3 & 97.6 & 9.2 & 0.9995 \\
+    $\times 16$ & none & 99.3 & 97.6 & 9.2 & 0.9995 \\
      & GFPGAN & 93.2 & 79.9 & 7.6 & 0.9967 \\
-     & CodeFormer $w{=}0$ & 88.7 & 64.8 & 7.2 & 0.9944 \\
-     & CodeFormer $w{=}1$ & 97.2 & 88.8 & 7.6 & 0.9984 \\
-     & student (B) & 87.7 & 70.7 & 8.7 & 0.9968 \\
+     & CF $w{=}0$ & 88.7 & 64.8 & 7.2 & 0.9944 \\
+     & CF $w{=}1$ & 97.2 & 88.8 & 7.6 & 0.9984 \\
+     & student & 87.7 & 70.7 & 8.7 & 0.9968 \\
     \midrule
-    $\times 32$ & no restoration & 72.7 & 43.9 & 6.8 & 0.9903 \\
+    $\times 32$ & none & 72.7 & 43.9 & 6.8 & 0.9903 \\
      & GFPGAN & 21.7 & 4.4 & 6.2 & 0.9097 \\
-     & CodeFormer $w{=}0$ & 28.3 & 7.2 & 5.9 & 0.9224 \\
-     & CodeFormer $w{=}1$ & 35.9 & 11.6 & 6.3 & 0.9400 \\
-     & student (B) & 54.5 & 24.8 & 9.5 & 0.9755 \\
+     & CF $w{=}0$ & 28.3 & 7.2 & 5.9 & 0.9224 \\
+     & CF $w{=}1$ & 35.9 & 11.6 & 6.3 & 0.9400 \\
+     & student & 54.5 & 24.8 & 9.5 & 0.9755 \\
     \midrule
-    harsh mix & no restoration & 97.7 & 90.9 & 8.4 & 0.9983 \\
+    harsh mix & none & 97.7 & 90.9 & 8.4 & 0.9983 \\
      & GFPGAN & 83.7 & 57.1 & 7.5 & 0.9931 \\
-     & CodeFormer $w{=}0$ & 74.7 & 43.5 & 7.3 & 0.9896 \\
-     & CodeFormer $w{=}1$ & 88.7 & 67.5 & 7.7 & 0.9955 \\
-     & student (B) & 78.3 & 54.1 & 8.5 & 0.9917 \\
+     & CF $w{=}0$ & 74.7 & 43.5 & 7.3 & 0.9896 \\
+     & CF $w{=}1$ & 88.7 & 67.5 & 7.7 & 0.9955 \\
+     & student & 78.3 & 54.1 & 8.5 & 0.9917 \\
     \bottomrule
-  \end{tabular}
+  \end{tabular}}
 \end{table}
 
 \begin{figure*}[t]
   \centering
-  \fig{../results/phase2/w_vs_fmr.png}{0.72\textwidth}
+  \fig{../results/phase2/w_vs_fmr.png}{0.6\textwidth}
   \caption{CodeFormer fidelity weight $w$ against false-match rate at the clean threshold (``hard'' is the harsh mix).}
   \label{fig:w}
 \end{figure*}
@@ -293,14 +295,14 @@ blur or darkness, where no method has enough signal.
 
 \begin{figure}[!ht]
   \centering
-  \leftfig{../results/phase4/false_matches.png}{0.5}{0.06}
+  \leftfig[0.72]{../results/phase4/false_matches.png}{0.5}{0.06}
   \caption{Highest-scoring different-person pairs on TinyFace (top three per method; left: probe, right: gallery).}
   \label{fig:fail}
 \end{figure}
 
 \begin{figure}[!ht]
   \centering
-  \leftfig{../results/phase4/restoration_created_matches_cf_w1.png}{0.5}{0.08}
+  \leftfig[0.72]{../results/phase4/restoration_created_matches_cf_w1.png}{0.5}{0.08}
   \caption{Different-person pairs whose similarity rises most after CodeFormer ($w{=}1$): before (top) and after (bottom).}
   \label{fig:created}
 \end{figure}
