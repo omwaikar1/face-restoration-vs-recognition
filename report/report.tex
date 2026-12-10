@@ -25,10 +25,15 @@
 \maketitle
 
 \begin{abstract}
-\todo{5--6 sentences, written last: the problem (low-quality camera faces), the two approaches compared
-(restore with CodeFormer/GFPGAN then ArcFace; a student distilled from ArcFace that reads degraded faces directly),
-the protocol (LFW with controlled degradation, TinyFace as real data, TAR at fixed FAR and false-match rate),
-and the headline finding, whether the hypothesis held or not.}
+Faces from doorbell and CCTV cameras are often tiny and compressed. We compare two ways to recognize them:
+restoring the face with CodeFormer or GFPGAN and then recognizing it with ArcFace, and a small student network distilled
+from ArcFace that reads the degraded face directly. Both are tested on LFW with controlled degradation, with thresholds
+fixed on clean faces at false-accept rates of $10^{-3}$ and $10^{-4}$, and on TinyFace, a set of real low-resolution faces.
+Restoration never improved recognition: ArcFace on the unrestored face was equal or better at every level, and
+restoration cost up to 51 points of true-accept rate at $\times 32$. It did not raise false matches on LFW, but on
+TinyFace it raised them for CodeFormer (16\% to 26\% at the clean threshold) and made different people look alike.
+The student beat restoration only at the heaviest degradation ($\times 32$: 54.5\% against 35.9\% true-accept rate) and
+about tied unrestored ArcFace on TinyFace at strict thresholds, so the hypothesis is only partly supported.
 \end{abstract}
 
 \section{Introduction}
@@ -107,14 +112,14 @@ probes of all other people (about $9{\times}10^{4}$ impostor pairs at stride~4),
 \subsection{Degradation}
 The camera photo of each pair is degraded; the gallery photo stays clean. Levels: downscale $\times 16$ and $\times 32$,
 and a harsh mix (blur, $\times 8$ downscale, Gaussian noise, JPEG quality 20) (Fig.~\ref{fig:deg}).
-\todo{Confirm the level list used in the final tables; add one sentence on why these levels.}
+These are the levels at which ArcFace starts to lose accuracy (Table~\ref{tab:base}); milder levels change little.
 
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
-  \fig{../results/phase1/degradation_grid.png}{0.85\textwidth}
-  \caption{One face at every degradation level (clean photo and degraded probes).}
+  \fig{../results/phase1/degradation_strip.png}{\linewidth}
+  \caption{One face, left to right: clean, $\times 16$, $\times 32$ and the harsh mix.}
   \label{fig:deg}
-\end{figure*}
+\end{figure}
 
 \subsection{Approach A: restore, then recognize}
 A restorer maps the degraded face to a restored face, which ArcFace then embeds. Restorers: CodeFormer with
@@ -126,12 +131,17 @@ The teacher is the frozen ArcFace model. The student is a MobileFaceNet-style ne
 (1.2M parameters) trained with the loss $1-\cos\big(s(\tilde{x}),\,t(x)\big)$, where $x$ is the clean face,
 $\tilde{x}$ a randomly degraded copy, $s$ the student and $t$ the teacher. Training data is a CASIA-WebFace~\cite{casia}
 subset (225{,}783 faces, 10{,}572 identities, 24 per identity), degraded on the fly (blur, downscale, noise, JPEG
-with random strengths); LFW is never used for training. Training: 40 epochs, batch 256, AdamW, cosine schedule, fp16.
-\todo{Add the final validation cosine to the teacher and the training time.}
+with random strengths); LFW is never used for training. Training used batch 256, AdamW, a cosine schedule and fp16, in two rounds of 40 epochs (about 100 minutes each on one T4).
+The second round continues from the first at a lower learning rate on a harsher mix (downscale up to $\times 16$, more
+noise and JPEG), because the $\times 32$ level lay in the thin tail of the first mix. The cosine to the teacher on
+held-out identities was 0.456 after round one and 0.386 after round two; the two values are measured on different
+mixes and are not comparable. All results use the round-two student; round one differs by at most three points.
 
 \subsection{Real data}
-TinyFace~\cite{tinyface} faces are at most $32{\times}32$ pixels. \todo{1--2 sentences: 1000 identities, one probe and
-one gallery photo each, every method applied to both sides, crop placed in the central $400{\times}400$ region.}
+TinyFace~\cite{tinyface} faces are at most $32{\times}32$ pixels. We use 1000 identities with one probe and one gallery photo each (999{,}000 different-person pairs), and apply
+every method to both sides. Each crop is resized to $400{\times}400$ and padded with replicated border to $512{\times}512$,
+so that it lands in the central region that ArcFace crops. Thresholds are the clean-LFW ones, and we also report each
+method's own threshold at the same false-accept rate.
 
 \section{Experiments and Results}
 \subsection{Baseline: how much does degradation alone hurt ArcFace?}
@@ -177,22 +187,43 @@ strict thresholds is what the full experiment tests.
 \end{figure}
 
 \subsection{Restoration on LFW}
-\todo{Table~\ref{tab:main} filled from results/phase2 and results/phase3 (approach\_A\_vs\_B.md). Describe the trend of $w$
-(Fig.~\ref{fig:w}); say whether false matches rose or not.}
+Table~\ref{tab:main} shows that restoration never beats the unrestored face on LFW. At $\times 16$ the best restorer,
+CodeFormer with $w{=}1$, reaches 97.2\% against 99.3\%; at $\times 32$ the gap is large (72.7\% unrestored, 35.9\% with
+CodeFormer, 21.7\% with GFPGAN). The weight $w$ behaves as expected (Fig.~\ref{fig:w}): the more faithful the restorer
+(larger $w$), the higher the true-accept rate (88.7\% to 97.2\% from $w{=}0$ to $1$ at $\times 16$), so restoration
+helps least where it invents most. Restoration also did not bring the image closer to the clean photo by LPIPS
+(0.49 against 0.29 at $\times 16$), although LPIPS measures fidelity to the original rather than sharpness.
+False matches did \emph{not} rise: at the clean threshold the false-match rate is $5.9$--$7.7{\times}10^{-4}$ for every
+restorer, below the unrestored $6.8$--$9.2{\times}10^{-4}$ and the nominal $10^{-3}$. Restoration lowered all
+similarities, so the failure on LFW is false rejects, not false accepts.
 
 \begin{table}[t]
   \centering
-  \caption{TAR and FMR at the clean-FAR-$10^{-3}$ threshold (LFW, stride 4). \todo{fill from results}}
+  \footnotesize
+  \caption{LFW, stride 4. TAR (\%) at false-accept rate $10^{-3}$ and $10^{-4}$ and false-match rate (FMR, in units of
+           $10^{-4}$) at thresholds fixed on clean photos (the student uses its own clean threshold).}
   \label{tab:main}
-  \begin{tabular}{llccc}
+  \begin{tabular}{@{}llcccc@{}}
     \toprule
-    Level & Method & TAR (\%) & FMR & AUC \\
+    Level & Method & TAR$_{3}$ & TAR$_{4}$ & FMR & AUC \\
     \midrule
-    x32 & no restoration & -- & -- & -- \\
-    x32 & classical & -- & -- & -- \\
-    x32 & GFPGAN & -- & -- & -- \\
-    x32 & CodeFormer ($w{=}1$) & -- & -- & -- \\
-    x32 & student (B) & -- & -- & -- \\
+    $\times 16$ & no restoration & 99.3 & 97.6 & 9.2 & 0.9995 \\
+     & GFPGAN & 93.2 & 79.9 & 7.6 & 0.9967 \\
+     & CodeFormer $w{=}0$ & 88.7 & 64.8 & 7.2 & 0.9944 \\
+     & CodeFormer $w{=}1$ & 97.2 & 88.8 & 7.6 & 0.9984 \\
+     & student (B) & 87.7 & 70.7 & 8.7 & 0.9968 \\
+    \midrule
+    $\times 32$ & no restoration & 72.7 & 43.9 & 6.8 & 0.9903 \\
+     & GFPGAN & 21.7 & 4.4 & 6.2 & 0.9097 \\
+     & CodeFormer $w{=}0$ & 28.3 & 7.2 & 5.9 & 0.9224 \\
+     & CodeFormer $w{=}1$ & 35.9 & 11.6 & 6.3 & 0.9400 \\
+     & student (B) & 54.5 & 24.8 & 9.5 & 0.9755 \\
+    \midrule
+    harsh mix & no restoration & 97.7 & 90.9 & 8.4 & 0.9983 \\
+     & GFPGAN & 83.7 & 57.1 & 7.5 & 0.9931 \\
+     & CodeFormer $w{=}0$ & 74.7 & 43.5 & 7.3 & 0.9896 \\
+     & CodeFormer $w{=}1$ & 88.7 & 67.5 & 7.7 & 0.9955 \\
+     & student (B) & 78.3 & 54.1 & 8.5 & 0.9917 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -205,29 +236,82 @@ strict thresholds is what the full experiment tests.
 \end{figure*}
 
 \subsection{Approach A vs.\ Approach B}
-\todo{Compare the student with the best restorer at each level; does it win on TAR at FAR $10^{-3}$ and $10^{-4}$?}
+The student wins only at the heaviest degradation. At $\times 32$ it reaches 54.5\% TAR at FAR $10^{-3}$ and 24.8\% at
+$10^{-4}$, against 35.9\% and 11.6\% for the best restorer (CodeFormer, $w{=}1$). At $\times 16$ and the harsh mix
+CodeFormer with $w{=}1$ is better (97.2\% against 87.7\%, and 88.7\% against 78.3\%), and the gap widens at $10^{-4}$.
+The student never beats ArcFace on the unrestored face, and its false-match rate ($8.5$--$9.5{\times}10^{-4}$) stays close
+to the nominal value. The student therefore beats restoration when the input is nearly unreadable, but not in general.
+The second training round raised $\times 32$ from 54.0\% to 55.5\% and the harsh mix from 77.3\% to 80.4\%; the
+remaining gap is probably capacity, since the student has 1.2M parameters and its training loss stopped falling.
 
 \subsection{Real low-quality faces (TinyFace)}
-\todo{Table from results/phase4/phase4\_results.md. Report rank-1, TAR and FMR. State the gap between synthetic (LFW)
-and real data. Note that the clean-LFW threshold may not transfer to tiny faces.}
+Table~\ref{tab:tiny} shows a much harder problem than LFW. Unrestored ArcFace identifies 43.0\% of probes at rank 1,
+and both restorers lower this (GFPGAN 16.3\%, CodeFormer 19.1--21.1\%), as on LFW. The student reaches 28.1\%, between
+the two. A threshold fixed on clean LFW does not transfer: even without restoration it gives a false-match rate of 16\%
+instead of 0.1\%, because tiny faces look alike to ArcFace. At that threshold CodeFormer raises false matches from 16\% to
+26\%, and the student accepts 87.3\% of true pairs but also 53\% of false ones. The fair comparison is each method at its
+own threshold for FAR $10^{-3}$: the student (25.0\%) is close to unrestored ArcFace (25.8\%) and far above CodeFormer
+(7.3\%) and GFPGAN (15.3\%).
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \caption{TinyFace, 1000 identities. TAR$_{own}$: true-accept rate at FAR $10^{-3}$ with the method's own threshold.
+           TAR and FMR at the threshold fixed on clean LFW.}
+  \label{tab:tiny}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    Method & Rank-1 & TAR$_{own}$ & TAR & FMR \\
+    \midrule
+    no restoration & 43.0 & 25.8 & 78.5 & 16.1 \\
+    classical & 42.8 & 25.3 & 78.3 & 16.2 \\
+    GFPGAN & 16.3 & 15.3 & 44.7 & 8.1 \\
+    CodeFormer $w{=}0.5$ & 19.1 & 7.0 & 65.4 & 26.0 \\
+    CodeFormer $w{=}1$ & 21.1 & 7.3 & 66.7 & 26.0 \\
+    student (B) & 28.1 & 25.0 & 87.3 & 53.2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 \subsection{Failure analysis}
-\todo{Pick 3--4 pairs from results/phase4 (false\_matches.png, false\_rejects.png and
-the restoration-created-matches figures). For each: what happened and why (identity drift, invented detail, pose, tiny size).}
+Figure~\ref{fig:fail} shows the highest-scoring different-person pairs. Without restoration the false matches are
+blurred faces of similar skin tone and pose (similarity 0.68--0.72). GFPGAN false matches share \emph{invented}
+features: the same cap, the same sunglasses, the same wide smile with drawn-in teeth, so the match follows the
+accessory, not the person. CodeFormer ($w{=}1$) gives the highest false-match scores of all (0.80--0.83) because it
+smooths different faces into a similar pale, textureless face; the same restored probe appears in five of the six
+pairs. Figure~\ref{fig:created} shows the mechanism directly: different-person pairs at similarity 0.01--0.12 before
+restoration rise to 0.60--0.75 after it, and the restored pairs look more alike (same pose, same smoothed skin)
+than the originals. This is the false-match effect the hypothesis predicted, visible in individual pairs and in the
+CodeFormer false-match rate on TinyFace, but not in the LFW averages. The student's false matches are blurry faces
+of similar tone, and its false rejects (and those of unrestored ArcFace) are mostly pose changes, occlusion and extreme
+blur or darkness, where no method has enough signal.
 
 \begin{figure*}[t]
   \centering
   \fig[2.2in]{../results/phase4/false_matches.png}{0.85\textwidth}
-  \caption{Highest-scoring different-person pairs on TinyFace for each method.}
+  \caption{Highest-scoring different-person pairs on TinyFace for each method (left: probe, right: gallery).}
   \label{fig:fail}
 \end{figure*}
 
+\begin{figure*}[t]
+  \centering
+  \fig[1.4in]{../results/phase4/restoration_created_matches_cf_w1.png}{0.85\textwidth}
+  \caption{Different-person pairs whose similarity rises most after CodeFormer ($w{=}1$): before (top) and after (bottom).}
+  \label{fig:created}
+\end{figure*}
+
 \section{Conclusion}
-\todo{3--4 sentences: the answer to the research question, with the numbers from Tables~\ref{tab:main} and the TinyFace table.}
+Restoring a low-quality face before recognition did not help ArcFace in our tests. The unrestored face was equal or
+better at every level, restoration cost up to 51 points of true-accept rate at $\times 32$, and on TinyFace it cut
+rank-1 from 43.0\% to 16--21\%. The predicted rise in false matches did not appear on LFW, but it did on real faces for
+CodeFormer (16\% to 26\% at the clean threshold), where restoration lifted different-person pairs from about 0.05 to
+about 0.7 similarity. The distilled student was the better choice only at $\times 32$ (54.5\% against 35.9\% TAR) and
+roughly tied unrestored ArcFace on TinyFace at strict thresholds (25.0\% against 25.8\%), so the second half of the
+hypothesis holds only for the heaviest degradation.
 
 \textbf{Limitations.} LFW is easy and nearly saturated for ArcFace on clean photos. Results use every fourth pair
 (stride~4), the degradation is synthetic, and TinyFace is small, with crops that are not aligned. One student
-architecture was trained once, with no repeated seeds, so differences of a few points are not established.
+architecture was trained in two rounds, with no repeated seeds, so differences of a few points are not established.
 
 \textbf{Future work.} An identity-trust score that decides when restoration is safe to apply, and a check of
 fairness across demographic groups.

@@ -83,7 +83,7 @@ class Runner:
 
     def load_student(self):
         import torch
-        w = C.WEIGHTS / "student.pt"
+        w = P3.student_weights()
         if not w.exists():
             return False
         self.student = P3.make_student().cuda().to(memory_format=torch.channels_last)
@@ -92,9 +92,13 @@ class Runner:
         return True
 
 
+def cache_name(method):
+    return f"student{P3.TAG}.npz" if method == "student" else f"{method}.npz"
+
+
 def run_method(rn, method, files, n, cdir):
     """Restore all 2n faces (probes then gallery), keep the 112x112 crops ArcFace sees, and embed them."""
-    f = cdir / f"{method}.npz"
+    f = cdir / cache_name(method)
     if f.exists():
         return
     crops = np.zeros((len(files), 112, 112, 3), np.uint8)
@@ -114,7 +118,7 @@ def lfw_thresholds(kind, stride=4):
     names = np.array([img1[i].split("/")[0] for i in idx])
     other = names[:, None] != names[None, :]
     if kind == "student":
-        d = C.CACHE / f"phase3_s{stride}"
+        d = C.CACHE / f"phase3_s{stride}{P3.TAG}"
         if not (d / "clean__student2.npy").exists():
             return None
         gal, pro = np.load(d / "clean__student1.npy"), np.load(d / "clean__student2.npy")
@@ -200,7 +204,7 @@ def main(n_ids, methods, stride):
     n = len(ids)
     cdir = C.CACHE / f"phase4_n{n}"
     cdir.mkdir(parents=True, exist_ok=True)
-    d = C.OUT / "phase4"
+    d = C.OUT / f"phase4{P3.TAG}"
     d.mkdir(parents=True, exist_ok=True)
     print(f"TinyFace subset: {n} identities -> {n} genuine, {n * (n - 1)} impostor pairs", flush=True)
     rn = Runner()
@@ -214,7 +218,7 @@ def main(n_ids, methods, stride):
     print("LFW clean thresholds:", thr, flush=True)
     rows, data = [], {}
     for m in methods:
-        z = np.load(cdir / f"{m}.npz")
+        z = np.load(cdir / cache_name(m))
         e = z["emb"].astype(np.float32)
         S = e[:n] @ e[n:].T                       # (probe i, gallery j)
         data[m] = {"crops_p": z["crops"][:n], "crops_g": z["crops"][n:], "S": S}
@@ -245,7 +249,9 @@ def main(n_ids, methods, stride):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--ids", type=int, default=1000)
+    ap.add_argument("--tag", default="", help="student run name (same as phase3.py --tag)")
     ap.add_argument("--methods", nargs="+", default=METHODS)
     ap.add_argument("--stride", type=int, default=4, help="stride of the LFW run that supplies the clean thresholds")
     a = ap.parse_args()
+    P3.set_tag(a.tag)
     main(a.ids, a.methods, a.stride)

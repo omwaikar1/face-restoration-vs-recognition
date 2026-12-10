@@ -215,7 +215,7 @@ def figures(rows, levels, d):
                 ax.set_yscale("log")
                 ax.axhline(1e-3, color="grey", ls=":", label="nominal 1e-3")
             ax.set_title(lv)
-            ax.set_xlabel("CodeFormer fidelity weight w  (0 = most generative, 1 = most faithful)")
+            ax.set_xlabel("CodeFormer weight w (0 generative, 1 faithful)", fontsize=9)
             ax.set_ylabel(ylabel, fontsize=8)
             ax.grid(alpha=0.3)
         axes[0][0].legend(fontsize=7)
@@ -238,7 +238,7 @@ def figures(rows, levels, d):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["restore", "eval", "all"])
+    ap.add_argument("stage", choices=["restore", "eval", "all", "figs"])
     ap.add_argument("--levels", nargs="+", default=DEFAULT_LEVELS)
     ap.add_argument("--stride", type=int, default=1)
     a = ap.parse_args()
@@ -246,3 +246,9 @@ if __name__ == "__main__":
         stage_restore(a.levels, a.stride)
     if a.stage in ("eval", "all"):
         stage_eval(a.levels, a.stride)
+    if a.stage == "figs":   # redraw the figures from the saved CSV (no GPU work)
+        import csv
+        d = C.OUT / "phase2"
+        rows = [{k: (v if k in ("level", "method") else float(v)) for k, v in r.items()}
+                for r in csv.DictReader(open(d / "phase2_results.csv"))]
+        figures(rows, a.levels, d)

@@ -68,6 +68,24 @@ def stage_grid():
     print("Step 3 check: saved", OUT / "degradation_grid.png")
 
 
+def stage_strip():
+    """One-row figure for the report: clean, x16, x32 and the harsh mix on the same face."""
+    lfw, pairs = C.ensure_lfw()
+    img1, img2, same, _ = C.read_pairs(pairs, lfw)
+    rel = img2[0]
+    lm = C.detect_landmarks([rel], lfw, device())[rel]
+    face = C.align_512(cv2.imread(str(lfw / rel)), lm)
+    OUT.mkdir(parents=True, exist_ok=True)
+    fig, axes = plt.subplots(1, 4, figsize=(7.2, 2.0))
+    for ax, lv in zip(axes, ["clean", "x16", "x32", "hard"]):
+        ax.imshow(C.degrade(face, lv, np.random.default_rng(0))[:, :, ::-1])
+        ax.set_title(lv, fontsize=9)
+        ax.axis("off")
+    fig.tight_layout(pad=0.3)
+    fig.savefig(OUT / "degradation_strip.png", dpi=200)
+    print("saved", OUT / "degradation_strip.png")
+
+
 # ---------------------------------------------------------------- Step 4 + 5
 
 def compute_scores():
@@ -219,11 +237,13 @@ def stage_eval():
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["data", "grid", "eval", "all"])
+    ap.add_argument("stage", choices=["data", "grid", "strip", "eval", "all"])
     stage = ap.parse_args().stage
     if stage in ("data", "all"):
         stage_data()
     if stage in ("grid", "all"):
         stage_grid()
+    if stage == "strip":
+        stage_strip()
     if stage in ("eval", "all"):
         stage_eval()

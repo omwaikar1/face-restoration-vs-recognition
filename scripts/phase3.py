@@ -23,7 +23,20 @@ import common as C
 
 CASIA = C.DATA / "casia"
 FACES, LABELS, TEACHER = CASIA / "faces112.npy", CASIA / "labels.npy", CASIA / "teacher_emb.npy"
-CKPT = C.WEIGHTS / "student_last.pt"
+TAG = ""     # --tag NAME makes every weight, cache and result name carry "_NAME", so runs never overwrite or reuse each other
+
+
+def set_tag(tag):
+    global TAG
+    TAG = f"_{tag}" if tag else ""
+
+
+def ckpt_path():
+    return C.WEIGHTS / f"student_last{TAG}.pt"
+
+
+def student_weights():
+    return C.WEIGHTS / f"student{TAG}.pt"
 PER_ID = 24          # images kept per identity: ~230k faces, small enough to stay in the page cache
 VAL_MOD = 50         # identities with label % 50 == 0 are held out to monitor training
 EVAL_LEVELS = ["x16", "x32", "hard"]
@@ -37,6 +50,19 @@ P_BLUR, BLUR_SIGMA = 0.4, (0.3, 2.0)
 P_DOWN, DOWN_FACTOR = 0.8, (1.2, 12.0)       # log-uniform downscale factor at 112 px
 P_NOISE, NOISE_SIGMA = 0.4, (2.0, 25.0)
 P_JPEG, JPEG_Q = 0.4, (10, 80)
+
+# Second training round ("hard"): fine-tune from the first student on a harsher mix. The test levels x24/x32 correspond to
+# a ~7-9x downscale at 112 px, which sat in the thin upper tail of the first range (1.2-12), so shift weight upwards.
+PRESETS = {
+    "hard": dict(P_CLEAN=0.05, P_BLUR=0.4, BLUR_SIGMA=(0.3, 2.0), P_DOWN=0.9, DOWN_FACTOR=(1.5, 16.0),
+                 P_NOISE=0.5, NOISE_SIGMA=(2.0, 25.0), P_JPEG=0.5, JPEG_Q=(10, 70)),
+}
+
+
+def set_preset(name):
+    if name:
+        globals().update(PRESETS[name])
+        print("degradation preset:", name, PRESETS[name], flush=True)
 
 
 def degrade112(img, rng):
@@ -187,7 +213,7 @@ class DegradedFaces:
         return torch.from_numpy(f), torch.from_numpy(np.array(self.emb[j]))
 
 
-def stage_train(epochs, batch, lr, max_steps, max_minutes):
+def stage_train(epochs, batch, lr, max_steps, max_minutes, init=None):
     import torch
     import torch.nn.functional as F
     from torch.utils.data import DataLoader
@@ -206,6 +232,13 @@ def stage_train(epochs, batch, lr, max_steps, max_minutes):
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1, (s + 1) / 500) * 0.5 * (1 + np.cos(np.pi * min(1, s / total))))
     scaler, step, ep0 = torch.amp.GradScaler(), 0, 0
+    CKPT = ckpt_path()
+    if init and CKPT.exists() and not max_steps:
+        print(f"WARNING: --init ignored: {CKPT.name} exists, so training resumes from it. "
+              f"Use a new --tag (or remove the checkpoint) to start from {init}.", flush=True)
+    if init and not CKPT.exists():
+        net.load_state_dict(torch.load(init, map_location=dev, weights_only=True))
+        print("initialised from", init, flush=True)
     if CKPT.exists() and not max_steps:
         ck = torch.load(CKPT, map_location=dev, weights_only=True)
         net.load_state_dict(ck["net"]); opt.load_state_dict(ck["opt"]); sched.load_state_dict(ck["sched"])
@@ -237,7 +270,7 @@ def stage_train(epochs, batch, lr, max_steps, max_minutes):
             CKPT.parent.mkdir(parents=True, exist_ok=True)
             torch.save({"net": net.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
                         "step": step, "epoch": ep + 1}, CKPT)
-            torch.save(net.state_dict(), C.WEIGHTS / "student.pt")
+            torch.save(net.state_dict(), student_weights())
         if (max_steps and step >= max_steps) or (max_minutes and time.time() - t0 > 60 * max_minutes):
             print("stopping early (step or time limit)")
             break
@@ -251,9 +284,9 @@ def stage_eval(levels, stride, weights):
     import phase2 as P2
     ctx = P2.Context(stride)
     net = make_student().cuda().to(memory_format=torch.channels_last)
-    net.load_state_dict(torch.load(weights or C.WEIGHTS / "student.pt", map_location="cuda", weights_only=True))
+    net.load_state_dict(torch.load(weights or student_weights(), map_location="cuda", weights_only=True))
     net.eval()
-    cdir = C.CACHE / f"phase3_s{stride}"
+    cdir = C.CACHE / f"phase3_s{stride}{TAG}"
     cdir.mkdir(parents=True, exist_ok=True)
 
     def embed(faces512):
@@ -296,7 +329,7 @@ def stage_eval(levels, stride, weights):
         rows.append(row)
         print(f"  {level:5s} student  TARfix@1e-3 {100 * row['tar_fixed@0.001']:5.1f}%  FMRfix@1e-3 {row['fmr_fixed@0.001']:.2e}",
               flush=True)
-    d = C.OUT / "phase3"
+    d = C.OUT / f"phase3{TAG}"
     d.mkdir(parents=True, exist_ok=True)
     with open(d / "phase3_student.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)
@@ -333,10 +366,15 @@ if __name__ == "__main__":
     ap.add_argument("--levels", nargs="+", default=EVAL_LEVELS)
     ap.add_argument("--stride", type=int, default=1)
     ap.add_argument("--weights", default=None)
+    ap.add_argument("--preset", default=None, choices=list(PRESETS), help="degradation preset for training")
+    ap.add_argument("--tag", default="", help="name for this run: added to weight, cache and result names")
+    ap.add_argument("--init", default=None, help="start training from these weights (fine-tune)")
     a = ap.parse_args()
+    set_preset(a.preset)
+    set_tag(a.tag)
     if a.stage == "prep":
         stage_prep()
     elif a.stage == "train":
-        stage_train(a.epochs, a.batch, a.lr, a.max_steps, a.max_minutes)
+        stage_train(a.epochs, a.batch, a.lr, a.max_steps, a.max_minutes, a.init)
     else:
         stage_eval(a.levels, a.stride, a.weights)
